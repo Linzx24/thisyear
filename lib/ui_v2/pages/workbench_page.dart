@@ -119,7 +119,70 @@ class _MemoryWorkbenchPageState extends State<MemoryWorkbenchPage> {
                 '本地只读分析，一键生成独立离线网页版个人年度报告与 AI 复盘包。',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              // 新手四步流程引导条
+              Builder(
+                builder: (context) {
+                  final dbConnected =
+                      context.watch<AppState>().databaseService.isConnected;
+                  final hasAnalyzed = ctrl.hasData;
+                  final hasExported = _lastExportPath != null;
+                  final currentStep = hasExported
+                      ? 4
+                      : (hasAnalyzed ? 3 : (dbConnected ? 2 : 1));
+                  Widget stepChip(int idx, String label, VoidCallback? onTap) {
+                    final done = currentStep > idx;
+                    final active = currentStep == idx;
+                    return InkWell(
+                      onTap: onTap,
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? t.accentTerracotta.withValues(alpha: 0.14)
+                              : (done
+                                  ? t.surface2
+                                  : Colors.transparent),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: active
+                                ? t.accentTerracotta
+                                : t.borderSubtle,
+                          ),
+                        ),
+                        child: Text(
+                          '${done ? "✓" : "$idx."} $label',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                            color: active
+                                ? t.accentTerracotta
+                                : t.textSecondary,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      stepChip(1, '配置目录', widget.onOpenSettings),
+                      Text('→', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                      stepChip(2, '数据管理', widget.onOpenDatabaseSetup),
+                      Text('→', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                      stepChip(3, '读取分析', null),
+                      Text('→', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                      stepChip(4, '生成报告', null),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 20),
 
               // 1. 数据接入卡（支持直连本地库或导入只读 JSON 文件夹）
               Card(

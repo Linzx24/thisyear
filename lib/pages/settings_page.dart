@@ -276,7 +276,9 @@ class _SettingsPageState extends State<SettingsPage>
     try {
       final userProfile = Platform.environment['USERPROFILE'] ?? '';
       final searchPaths = <String>[
+        if (userProfile.isNotEmpty) '$userProfile\\xwechat_files',
         if (userProfile.isNotEmpty) '$userProfile\\Documents\\xwechat_files',
+        if (userProfile.isNotEmpty) '$userProfile\\WeChat Files',
         if (userProfile.isNotEmpty) '$userProfile\\Documents\\WeChat Files',
       ];
       for (int code = 67; code <= 90; code++) {
@@ -485,13 +487,31 @@ class _SettingsPageState extends State<SettingsPage>
         );
 
         if (match == null) {
-          _showMessage('未找到与当前wxid匹配的账号目录，请重新选择', false);
-          return;
+          final names = accountCandidates.map((c) => c.wxid).join('、');
+          final picked = await _pickWxidCandidate(accountCandidates);
+          if (picked != null && picked.isNotEmpty && mounted) {
+            setState(() {
+              _wxidController.text = picked;
+            });
+            final pickedCandidate = accountCandidates.firstWhere(
+              (c) => _normalizeWxid(c.wxid) == _normalizeWxid(picked),
+              orElse: () => accountCandidates.first,
+            );
+            dbStorageDir = Directory(
+              p.join(pickedCandidate.path, 'db_storage'),
+            );
+          } else {
+            _showMessage(
+              '当前账号 wxid（$wxid）不在所选目录中。\n该目录下检测到的账号：$names，请切换后重试。',
+              false,
+            );
+            return;
+          }
+        } else {
+          dbStorageDir = Directory(
+            p.join(match.path, 'db_storage'),
+          );
         }
-
-        dbStorageDir = Directory(
-          p.join(match.path, 'db_storage'),
-        );
       }
 
       // 在 db_storage 目录中查找 .db 文件
@@ -510,9 +530,9 @@ class _SettingsPageState extends State<SettingsPage>
       final isValid = await _decryptService.validateKey(testFile.path, key);
 
       if (isValid) {
-        _showMessage('密钥验证成功！可以保存配置。', true);
+        _showMessage('目录、账号与配置验证通过！请点击右上角「保存配置」生效。', true);
       } else {
-        _showMessage('密钥验证失败，请检查密钥是否正确', false);
+        _showMessage('配置验证失败，请检查配置信息是否正确', false);
       }
     } catch (e) {
       _showMessage('测试连接失败: $e', false);

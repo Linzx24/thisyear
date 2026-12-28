@@ -31,6 +31,7 @@ class AnnualReportHtmlGenerator {
     Map<String, ChatAvatar> avatars = const {},
     List<String>? customLetterParagraphs,
     bool anonymize = false,
+    bool includeQuotes = false,
   }) {
     final year = socialReport.year;
     final maxHourIdx = socialReport.hourlyDistribution.indexOf(
@@ -206,6 +207,7 @@ class AnnualReportHtmlGenerator {
 
     final payload = jsonEncode({
       'year': year,
+      'includeQuotes': includeQuotes,
       'days': socialReport.dailyDistribution,
       'months': socialReport.monthlyDistribution,
       'hours': socialReport.hourlyDistribution,
@@ -251,8 +253,9 @@ class AnnualReportHtmlGenerator {
       </div>''';
     }
 
-    final earlyLateHtml = (blueprintData?.earliestMorningMsg != null ||
-            blueprintData?.latestNightMsg != null)
+    final earlyLateHtml = (includeQuotes &&
+            (blueprintData?.earliestMorningMsg != null ||
+                blueprintData?.latestNightMsg != null))
         ? '''
     <div class="duo" style="margin-top:26px">
       ${formatEvCard('最早发出的一句清晨消息', blueprintData?.earliestMorningMsg)}
@@ -507,11 +510,12 @@ footer{padding:24px 0 60px}
     <div class="habit-grid" id="habitGrid"></div>
   </section>
 
+  ${includeQuotes ? '''
   <section id="wall-sec">
-    <div class="k">06　/　原话十二封</div>
-    <h2>每个月，留给当月最常联系之人的那句话</h2>
+    <div class="k">06　/　聊天切片</div>
+    <h2>那些月份里的对话片段</h2>
     <div class="wall" id="wall"></div>
-  </section>
+  </section>''' : ''}
 
   <section id="letter">
     <div class="letter">
@@ -619,14 +623,15 @@ document.getElementById('themeSel').addEventListener('change', e => {
     });
 
     const lead = D.leaders[active] || {n:'暂无',c:0,a:''};
-    const q = D.quotes[active];
+    const q = D.includeQuotes ? D.quotes[active] : null;
+    const pct = D.months[active] ? (lead.c / D.months[active] * 100).toFixed(1) : '0.0';
     card.innerHTML = `
       <div class="posthead"><span>\${D.year} 年 \${active+1} 月 · 当月最常联系</span><time>\${q?q.time:''}</time></div>
-      <div style="display:flex;align-items:center;gap:12px;margin-top:16px">
+      <div style="display:flex;align-items:center;gap:14px;margin-top:18px">
         \${avatarEl(lead.a, lead.n)}
-        <div><h3 style="font-size:22px">\${lead.n}</h3><small>当月往来 \${fmt(lead.c)} 条 / 全月共 \${fmt(D.months[active])} 条</small></div>
+        <div><h3 style="font-size:24px">\${lead.n}</h3><small>当月往来 \${fmt(lead.c)} 条 · 占全月 \${pct}%（全月共 \${fmt(D.months[active])} 条）</small></div>
       </div>
-      \${q ? `<div class="quote">“\${q.text}”</div><div class="note">发给 <b>\${q.to}</b></div>` : `<p style="margin-top:18px">本月暂无符合长度条件的公开文本原话。</p>`}`;
+      \${q ? `<div class="quote">“\${q.text}”</div><div class="note">发给 <b>\${q.to}</b></div>` : `<p style="margin-top:20px;font-size:14.5px">在 \${D.year} 年 \${active+1} 月的 \${fmt(D.months[active])} 条记录里，<b>\${lead.n}</b> 是出现频率最高的联系人。</p>`}`;
   }
   draw();
 })();
@@ -762,14 +767,17 @@ document.getElementById('themeSel').addEventListener('change', e => {
     </div>`).join('');
 })();
 
-// 9. 原话十二封 & 年末的信
+// 9. 聊天切片 & 年末的信
 (function renderWallAndLetter(){
-  document.getElementById('wall').innerHTML = D.quotes.filter(Boolean).map(q=>`
-    <article>
-      <div class="posthead"><span>\${q.m} 月</span><time>\${q.time}</time></div>
-      <div class="quote">“\${q.text}”</div>
-      <div class="address">\${avatarEl(q.a, q.to)}<span>发给 <b>\${q.to}</b></span></div>
-    </article>`).join('');
+  const wall = document.getElementById('wall');
+  if(wall && D.includeQuotes){
+    wall.innerHTML = D.quotes.filter(Boolean).map(q=>`
+      <article>
+        <div class="posthead"><span>\${q.m} 月</span><time>\${q.time}</time></div>
+        <div class="quote">“\${q.text}”</div>
+        <div class="address">\${avatarEl(q.a, q.to)}<span>发给 <b>\${q.to}</b></span></div>
+      </article>`).join('');
+  }
   document.getElementById('note').innerHTML = D.letter.map(p=>`<p>\${p}</p>`).join('');
 })();
 
@@ -808,6 +816,7 @@ document.getElementById('themeSel').addEventListener('change', e => {
     Map<String, ChatAvatar> avatars = const {},
     List<String>? customLetterParagraphs,
     bool anonymize = false,
+    bool includeQuotes = false,
   }) async {
     final html = buildHtml(
       socialReport: socialReport,
@@ -817,6 +826,7 @@ document.getElementById('themeSel').addEventListener('change', e => {
       avatars: avatars,
       customLetterParagraphs: customLetterParagraphs,
       anonymize: anonymize,
+      includeQuotes: includeQuotes,
     );
     final file = File(outputPath);
     await file.parent.create(recursive: true);

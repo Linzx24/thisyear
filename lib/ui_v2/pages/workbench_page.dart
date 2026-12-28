@@ -34,6 +34,7 @@ class _MemoryWorkbenchPageState extends State<MemoryWorkbenchPage> {
   final _excludeController = TextEditingController();
   final _includeController = TextEditingController();
   bool _anonymize = false;
+  bool _includeQuotes = false;
   String? _lastExportPath;
 
   @override
@@ -82,6 +83,7 @@ class _MemoryWorkbenchPageState extends State<MemoryWorkbenchPage> {
     final path = await widget.controller.exportAnnualReportHtml(
       outputPath: outPath,
       anonymize: _anonymize,
+      includeQuotes: _includeQuotes,
     );
     setState(() => _lastExportPath = path);
     await launchUrl(Uri.file(path));
@@ -361,6 +363,13 @@ class _MemoryWorkbenchPageState extends State<MemoryWorkbenchPage> {
                               style: Theme.of(context).textTheme.titleMedium),
                           Row(
                             children: [
+                              Switch(
+                                value: _includeQuotes,
+                                onChanged: (v) =>
+                                    setState(() => _includeQuotes = v),
+                              ),
+                              const Text('展示聊天切片'),
+                              const SizedBox(width: 14),
                               Switch(
                                 value: _anonymize,
                                 onChanged: (v) => setState(() => _anonymize = v),

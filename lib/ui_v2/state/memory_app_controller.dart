@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/ai/ai_prompt_pack_exporter.dart';
@@ -9,6 +11,7 @@ import '../../core/data/chat_repository.dart';
 import '../../core/data/data_integrity_checker.dart';
 import '../../core/data/echotrace_database_adapter.dart';
 import '../../core/data/json_directory_chat_adapter.dart';
+import '../../core/native/rust_engine_ffi.dart';
 import '../../core/report/annual_report_html_generator.dart';
 import '../../core/report/dual_report_html_generator.dart';
 import '../../models/chat_session.dart';
@@ -116,14 +119,43 @@ class MemoryAppController extends ChangeNotifier {
       final repo = JsonDirectoryChatAdapter(trimmed);
       _repository = repo;
 
-      final summary = await repo.validateAll();
-      _sourceSummary = summary;
-
-      // 自动推断年份（若未手动指定且数据最新时间存在）
-      if (year == null && summary.latestTimestamp != null) {
-        _selectedYear =
-            DateTime.fromMillisecondsSinceEpoch(summary.latestTimestamp! * 1000)
-                .year;
+      // 优先使用 Rust 多核内核（0.2s）完成预检，缺失 DLL 时自动降级回 Dart
+      final rustSummary = RustEngineFfi.analyzeJsonDir(
+        trimmed,
+        year: 0,
+        scopeMode: _scopeMode.index,
+      );
+      if (rustSummary != null) {
+        _sourceSummary = DataSourceSummary(
+          sourceName: repo.sourceName,
+          sessionCount: rustSummary.sessionCount,
+          totalMessageCount: rustSummary.totalMessages,
+          sentMessageCount: rustSummary.sentMessages,
+          receivedMessageCount: rustSummary.receivedMessages,
+          systemOrUnknownMessageCount: 0,
+          avatarCount: 0,
+          earliestTimestamp: rustSummary.earliestTs,
+          latestTimestamp: rustSummary.latestTs,
+          elapsedMs: rustSummary.elapsedMs,
+        );
+        if (year == null && rustSummary.latestTs != null) {
+          _selectedYear =
+              DateTime.fromMillisecondsSinceEpoch(rustSummary.latestTs! * 1000)
+                  .year;
+        }
+        _progress = 0.25;
+        _statusMessage =
+            'Rust 多核预检完成（${rustSummary.elapsedMs} ms），正在生成年度详情...';
+        notifyListeners();
+        await Future<void>.delayed(Duration.zero);
+      } else {
+        final summary = await repo.validateAll();
+        _sourceSummary = summary;
+        if (year == null && summary.latestTimestamp != null) {
+          _selectedYear =
+              DateTime.fromMillisecondsSinceEpoch(summary.latestTimestamp! * 1000)
+                  .year;
+        }
       }
 
       final bundle = await UnifiedAnnualAnalyzer(repo).analyzeYear(
@@ -147,8 +179,11 @@ class MemoryAppController extends ChangeNotifier {
       await _preloadReportAvatars(repo);
 
       _progress = 1.0;
+      final rustTag = rustSummary != null
+          ? '（Rust 预检 ${rustSummary.elapsedMs} ms）'
+          : '';
       _statusMessage =
-          '加载完成：${summary.sessionCount} 个会话，${summary.totalMessageCount} 条消息';
+          '加载完成：${_socialReport!.activeSessions} 个会话，${_socialReport!.totalMessages} 条消息$rustTag';
     } catch (e) {
       _errorMessage = '加载失败：$e';
       _statusMessage = '数据加载中断';
@@ -183,6 +218,18 @@ class MemoryAppController extends ChangeNotifier {
       final repo = EchoTraceDatabaseAdapter(db);
       _repository = repo;
 
+      String rustNote = '';
+      if (db.dbPath != null) {
+        final dbDir = File(db.dbPath!).parent.path;
+        final rSum = RustEngineFfi.analyzeSqliteDir(dbDir, year: _selectedYear);
+        if (rSum != null) {
+          rustNote = '（Rust 多核直扫 ${rSum.totalMessages} 条仅用 ${rSum.elapsedMs} ms）';
+          _statusMessage = 'Rust 多核直扫完成（${rSum.elapsedMs} ms），正在汇总图表...';
+          notifyListeners();
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
       final bundle = await UnifiedAnnualAnalyzer(repo).analyzeYear(
         _selectedYear,
         customStart: _customStartDate,
@@ -205,7 +252,7 @@ class MemoryAppController extends ChangeNotifier {
 
       _progress = 1.0;
       _statusMessage =
-          '已直连本地库：${_socialReport!.activeSessions} 个活跃会话，${_socialReport!.totalMessages} 条消息';
+          '已直连本地库：${_socialReport!.activeSessions} 个活跃会话，${_socialReport!.totalMessages} 条消息$rustNote';
     } catch (e) {
       _errorMessage = '直连数据库读取失败：$e';
       _statusMessage = '读取中断';
@@ -271,6 +318,7 @@ class MemoryAppController extends ChangeNotifier {
   Future<String> exportAnnualReportHtml({
     required String outputPath,
     required bool anonymize,
+    bool includeQuotes = false,
   }) async {
     if (!hasData) {
       throw StateError('请先在“数据管理”中加载聊天数据');
@@ -284,6 +332,7 @@ class MemoryAppController extends ChangeNotifier {
       integrityReport: _integrityReport,
       avatars: _avatarMap,
       anonymize: anonymize,
+      includeQuotes: includeQuotes,
     );
     return file.path;
   }

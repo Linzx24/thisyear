@@ -44,25 +44,6 @@ class EchoTraceDatabaseAdapter implements ChatRepository {
     bool ascending = true,
   }) async {
     if (beginTimestamp > 0 || endTimestamp > 0) {
-      // 优先走专为年度报告优化的批量轻量查询通道（跳过大字段与冗余表扫描）
-      if (_db.mode == DatabaseMode.decrypted && offset == 0 && limit == null) {
-        try {
-          final sources = await _db.prepareBulkMessageQuerySources(sessionId);
-          if (sources.isNotEmpty) {
-            final list = await _db.queryMessagesLiteFromSources(
-              sources,
-              beginTimestamp,
-              endTimestamp,
-              localTypes: const {1, 3, 34, 43, 47},
-              includePackedInfoData: false,
-            );
-            return ascending ? list : list.reversed.toList();
-          }
-        } catch (_) {
-          // 降级到标准查询
-        }
-      }
-
       final list = await _db.getMessagesByDate(
         sessionId,
         beginTimestamp,
